@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob: data:; img-src data:; connect-src 'self'; frame-src 'self' about:; base-uri 'none'; form-action 'none'">
+<title>Somewhere · Volume I</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 50% 115%,#77505b,#243449 52%,#0b1627);color:#fff0d4;display:grid;place-items:center;min-height:100svh;font:17px Georgia,serif}
+canvas,iframe{position:fixed;inset:0;width:100%;height:100%;border:0}
+canvas{pointer-events:none}
+main{position:relative;text-align:center;padding:32px 0 12vh;width:min(90vw,35rem)}
+small{font:12px Georgia;letter-spacing:.32em;color:#f3cc8f}
+h1{font:italic clamp(48px,13vw,94px)/1 Georgia;letter-spacing:-.055em;margin:20px 0 36px}
+form{margin:auto;width:min(82vw,305px)}
+label{display:block;margin-bottom:12px}
+input,button{border-radius:8px;padding:14px;width:100%;font:17px Georgia}
+input{border:1px solid #ffdfac90;background:#09152699;color:white;text-align:center}
+button{border:0;background:#f8dfb4;color:#152234;margin-top:12px;cursor:pointer}
+button:hover{background:#fff1d6}
+button:disabled{opacity:.7;cursor:wait}
+:focus-visible{outline:2px solid white;outline-offset:4px}
+p{min-height:2.6em;font-size:15px}
+@media(max-height:550px){main{padding:15px 0}h1{margin:8px 0 16px}p{margin:6px}}
+</style>
+<canvas aria-hidden="true"></canvas>
+<main>
+<small>✧　 VOLUME I　 ✧</small>
+<h1>Somewhere</h1>
+<form autocomplete="off">
+<label for="code">Enter your passcode</label>
+<input type="password" id="code" autocomplete="off" required autocapitalize="none" spellcheck="false">
+<button>Open the film</button>
+<p role="status"></p>
+</form>
+</main>
+<script>
+const canvas=document.querySelector('canvas'), ctx=canvas.getContext('2d')
+const motion=matchMedia('(prefers-reduced-motion: reduce)')
+let frame
+function winter(t=0){
+  const w=canvas.width=innerWidth,h=canvas.height=innerHeight
+  let seed=42
+  const rand=()=> (seed=seed*16807%2147483647)/2147483647
+  for(let x=-25;x<w;){
+    const width=45+Math.floor(rand()*60), y=h-Math.min(125,h*.14)*(.35+.6*rand())
+    ctx.fillStyle=rand()<.5?'#131b2b':'#1a2333'
+    ctx.fillRect(x,y,width,h-y)
+    ctx.fillRect(x+9,y-14,8,15)
+    ctx.fillStyle='#e9d9cc'
+    ctx.fillRect(x,y,width,3)
+    for(let i=x+9;i<x+width-10;i+=16)for(let j=y+13;j<h;j+=21){
+      ctx.fillStyle=rand()<.3?'#ffcf84':'#090f20'
+      ctx.fillRect(i,j,7,11)
+    }
+    x+=width
+  }
+  ctx.fillStyle='#fff6e6'
+  for(let i=0;i<Math.min(450,w*h/2400);i++){
+    const r=.45+rand()*1.45
+    ctx.globalAlpha=.15+rand()*.65
+    ctx.beginPath()
+    ctx.arc(rand()*w+10*Math.sin(i+t/2700),(rand()*h+t*r*.015)%h,r,0,7)
+    ctx.fill()
+  }
+  ctx.globalAlpha=1
+  if(!motion.matches) frame=requestAnimationFrame(winter)
+}
+winter()
+function redraw(){cancelAnimationFrame(frame);winter()}
+addEventListener('resize',redraw)
+motion.onchange=redraw
+const form=document.querySelector('form'),code=document.querySelector('input')
+const statusLine=document.querySelector('p'),button=document.querySelector('button')
+async function part(key,i){
+  const response=await fetch(i+'.bin',{credentials:'omit',cache:'no-store',redirect:'error'})
+  if(!response.ok) throw Error()
+  const bytes=new Uint8Array(await response.arrayBuffer())
+  return crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12),
+    additionalData:new TextEncoder().encode('somewhere-v1/'+i)},key,bytes.subarray(12))
+}
+form.onsubmit=async event=>{
+  event.preventDefault()
+  if(button.disabled)return
+  button.disabled=code.disabled=true
+  statusLine.textContent='Checking passcode…'
+  try{
+    const raw=new TextEncoder().encode(code.value.trim().normalize('NFC'))
+    code.value=''
+    const secret=await crypto.subtle.importKey('raw',raw,'PBKDF2',false,['deriveKey'])
+    raw.fill(0)
+    const salt=Uint8Array.from(atob('3/NXxH1akp85K/GpYJgf6iPCz1gdTWDdSX8zSiOuVMs='),c=>c.charCodeAt(0))
+    const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:600000,hash:'SHA-256'},
+      secret,{name:'AES-GCM',length:256},false,['decrypt'])
+    const player=new Uint8Array(await part(key,0))
+    const count=player[0],chunks=[]
+    for(let i=1;i<=count;i++){
+      statusLine.textContent='Loading film · '+Math.floor(100*(i-1)/count)+'%'
+      chunks.push(new Blob([await part(key,i)]))
+    }
+    const url=URL.createObjectURL(new Blob(chunks,{type:'video/mp4'}))
+    const view=document.createElement('iframe')
+    view.title='Somewhere'
+    view.allowFullscreen=true
+    view.srcdoc=new TextDecoder().decode(player.subarray(1)).replace('__FILM_URL__',url)
+    cancelAnimationFrame(frame)
+    removeEventListener('resize',redraw)
+    motion.onchange=null
+    document.body.replaceChildren(view)
+    addEventListener('pagehide',()=>URL.revokeObjectURL(url),{once:true})
+    addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
+  }catch(error){
+    statusLine.textContent=error.name==='OperationError'?'Check your passcode or reload the page.':'Couldn’t load the film. Check your connection and retry.'
+    button.disabled=code.disabled=false
+    code.focus()
+  }
+}
+</script>
+</html>
